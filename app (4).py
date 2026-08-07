@@ -1,311 +1,295 @@
-# bot_acide_fixed.py
 import streamlit as st
-import pandas as pd
-import numpy as np
 import random
-from datetime import datetime
-import matplotlib.pyplot as plt
 
-# ===== CONFIGURAÇÃO =====
+# Configuração da página
 st.set_page_config(
-    page_title="Acide 2.5 Analyzer",
-    page_icon="🎰",
+    page_title="Mines Predictor",
+    page_icon="💣",
     layout="wide"
 )
 
-# ===== DADOS =====
-RTP = 96.32
-BASE = 1.47
+# CSS personalizado
+st.markdown("""
+<style>
+    .cell-button {
+        width: 100%;
+        height: 60px;
+        font-size: 20px;
+        font-weight: bold;
+        margin: 2px;
+        border-radius: 10px;
+        border: 2px solid #ccc;
+    }
+    .cell-revealed {
+        background-color: #4CAF50;
+        color: white;
+    }
+    .cell-safe {
+        background-color: #8BC34A;
+        color: white;
+    }
+    .cell-medium {
+        background-color: #FFC107;
+        color: black;
+    }
+    .cell-danger {
+        background-color: #FF5722;
+        color: white;
+    }
+    .recommendation {
+        padding: 15px;
+        border-radius: 10px;
+        margin: 10px 0;
+        color: white;
+        font-size: 18px;
+    }
+    .big-number {
+        font-size: 48px;
+        font-weight: bold;
+        text-align: center;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-# ===== TÍTULO =====
-st.title("🎰 Analisador Acide 2.5")
-st.caption(f"RTP: {RTP}% | Multiplicador Base: {BASE}x")
+# Inicializar estado
+if 'revealed' not in st.session_state:
+    st.session_state.revealed = []
+if 'mines_count' not in st.session_state:
+    st.session_state.mines_count = 3
 
-# ===== SIDEBAR =====
-with st.sidebar:
-    st.header("⚙️ Configurações")
-    
-    num_jogos = st.number_input(
-        "Quantidade de simulações",
-        min_value=50,
-        max_value=5000,
-        value=500,
-        step=50
-    )
-    
-    volatilidade = st.select_slider(
-        "Nível de Volatilidade",
-        options=["Baixa", "Média", "Alta"],
-        value="Média"
-    )
-    
-    st.divider()
-    
-    simular = st.button("🎰 SIMULAR", use_container_width=True, type="primary")
+def calculate_probability(revealed_positions, total_cells=25, mines=3):
+    """Calcula probabilidade simples de mina"""
+    remaining = total_cells - len(revealed_positions)
+    if remaining == 0:
+        return 0
+    return (mines / remaining) * 100
 
-# ===== FUNÇÕES =====
-def gerar_multiplicador(base, vol):
-    """Gera um multiplicador aleatório"""
-    r = random.random()
-    
-    # Distribuição baseada no RTP
-    if r < 0.35:  # 35% perda
-        mult = 0
-    elif r < 0.55:  # 20% pequeno
-        mult = base * random.uniform(0.8, 1.2)
-    elif r < 0.75:  # 20% médio
-        mult = base * random.uniform(1.2, 2.5)
-    elif r < 0.90:  # 15% grande
-        mult = base * random.uniform(2.5, 5)
-    else:  # 10% especial
-        max_mult = {"Baixa": 5, "Média": 15, "Alta": 50}[vol]
-        mult = random.uniform(5, max_mult)
-    
-    # Ajuste RTP
-    mult *= (RTP / 100) * random.uniform(0.92, 1.08)
-    
-    # Ajuste volatilidade
-    spread = {"Baixa": 0.2, "Média": 0.4, "Alta": 0.6}[vol]
-    mult *= random.uniform(1 - spread, 1 + spread)
-    
-    return max(0, round(mult, 2))
+def get_safety_color(prob):
+    """Retorna cor baseada na probabilidade"""
+    if prob < 20:
+        return "#4CAF50", "🟢 Muito Seguro"
+    elif prob < 35:
+        return "#8BC34A", "🟡 Seguro"
+    elif prob < 50:
+        return "#FFC107", "🟠 Moderado"
+    elif prob < 70:
+        return "#FF9800", "🔴 Arriscado"
+    else:
+        return "#F44336", "💀 Perigoso"
 
-def simular_jogos(n, base, vol):
-    """Simula N jogos"""
-    dados = []
-    ganhos = 0
+def suggest_positions(revealed, grid_size=5, mines=3):
+    """Sugere as melhores posições baseado em padrões simples"""
+    suggestions = []
     
-    for i in range(n):
-        mult = gerar_multiplicador(base, vol)
-        if mult > 0:
-            ganhos += 1
+    # Estratégia: preferir células nas bordas e cantos
+    priority_positions = [
+        # Cantos (mais seguros)
+        (0,0), (0,4), (4,0), (4,4),
+        # Bordas
+        (0,1), (0,2), (0,3),
+        (4,1), (4,2), (4,3),
+        (1,0), (2,0), (3,0),
+        (1,4), (2,4), (3,4),
+        # Centro
+        (1,1), (1,2), (1,3),
+        (2,1), (2,2), (2,3),
+        (3,1), (3,2), (3,3)
+    ]
+    
+    for pos in priority_positions:
+        cell_idx = pos[0] * grid_size + pos[1]
+        if cell_idx not in revealed:
+            suggestions.append(pos)
+            if len(suggestions) >= 5:
+                break
+    
+    return suggestions
+
+def main():
+    st.title("💣 Mines Predictor Bot")
+    st.markdown("### 🎯 Assistente para Jogo de Minas")
+    
+    # Sidebar
+    with st.sidebar:
+        st.header("⚙️ Configurações")
         
-        # Classificação
-        if mult == 0:
-            tipo = "Perda"
-        elif mult < base * 1.2:
-            tipo = "Pequeno"
-        elif mult < base * 2.5:
-            tipo = "Médio"
-        elif mult < base * 5:
-            tipo = "Grande"
+        # Selecionar número de minas
+        st.session_state.mines_count = st.slider(
+            "Minas no Tabuleiro",
+            min_value=1,
+            max_value=8,
+            value=st.session_state.mines_count,
+            help="Configure igual ao seu jogo (1-8 minas)"
+        )
+        
+        st.markdown("---")
+        
+        # Reset
+        if st.button("🔄 Resetar Tabuleiro", use_container_width=True):
+            st.session_state.revealed = []
+            st.rerun()
+        
+        # Desfazer última jogada
+        if st.button("↩️ Desfazer Última", use_container_width=True):
+            if st.session_state.revealed:
+                st.session_state.revealed.pop()
+                st.rerun()
+        
+        st.markdown("---")
+        
+        # Estatísticas
+        st.header("📊 Estatísticas")
+        
+        total = 25
+        reveladas = len(st.session_state.revealed)
+        restantes = total - reveladas
+        
+        col1, col2 = st.columns(2)
+        col1.metric("Reveladas", f"{reveladas}/25")
+        col2.metric("Restantes", restantes)
+        
+        st.metric("Minas", st.session_state.mines_count)
+        
+        prob = calculate_probability(st.session_state.revealed, total, st.session_state.mines_count)
+        st.metric("Risco por Célula", f"{prob:.1f}%")
+        
+        # Barra de progresso de risco
+        st.progress(min(prob/100, 1.0))
+        
+        if prob < 20:
+            st.success("🟢 Momento seguro para jogar!")
+        elif prob < 40:
+            st.warning("🟡 Atenção! Risco moderado.")
         else:
-            tipo = "Especial"
-        
-        dados.append({
-            'Jogo': i + 1,
-            'Multiplicador': mult,
-            'Ganhou': mult > 0,
-            'Tipo': tipo
-        })
+            st.error("🔴 Risco alto! Considere parar.")
     
-    return pd.DataFrame(dados)
-
-# ===== EXECUÇÃO PRINCIPAL =====
-if simular:
-    try:
-        with st.spinner(f"🎰 Simulando {num_jogos} jogos..."):
-            # Simular
-            df = simular_jogos(num_jogos, BASE, volatilidade)
-            
-            # ===== MÉTRICAS =====
-            st.subheader("📊 Métricas Principais")
-            
-            col1, col2, col3, col4, col5 = st.columns(5)
-            
-            rtp_real = (df['Multiplicador'].mean() / BASE) * 100 if BASE > 0 else 0
-            taxa_win = (df['Ganhou'].sum() / len(df)) * 100
-            media = df['Multiplicador'].mean()
-            maximo = df['Multiplicador'].max()
-            
-            # Tendência simples
-            if len(df) >= 20:
-                media_recente = df['Multiplicador'].tail(20).mean()
-                if media_recente > media * 1.1:
-                    tendencia = "🔼 Alta"
-                    forca = ((media_recente / media) - 1) * 100
-                elif media_recente < media * 0.9:
-                    tendencia = "🔽 Baixa"
-                    forca = (1 - (media_recente / media)) * 100
-                else:
-                    tendencia = "➡️ Neutra"
-                    forca = 0
-            else:
-                tendencia = "➡️ Neutra"
-                forca = 0
-            
-            with col1:
-                st.metric("🎯 RTP", f"{rtp_real:.1f}%", 
-                         delta=f"{rtp_real - RTP:.1f}%")
-            
-            with col2:
-                st.metric("🏆 Vitórias", f"{taxa_win:.1f}%",
-                         delta=f"{taxa_win - 40:.1f}%")
-            
-            with col3:
-                st.metric("📊 Média", f"{media:.2f}x",
-                         delta=f"{media - BASE:.2f}x")
-            
-            with col4:
-                st.metric("⭐ Máximo", f"{maximo:.2f}x")
-            
-            with col5:
-                st.metric("📈 Tendência", tendencia,
-                         delta=f"{forca:.1f}%")
-            
-            # ===== GRÁFICO 1: Evolução (MATPLOTLIB) =====
-            st.subheader("📈 Evolução dos Multiplicadores")
-            
-            fig, ax = plt.subplots(figsize=(12, 4))
-            
-            # Plotar dados
-            ax.plot(df['Jogo'], df['Multiplicador'], 
-                   color='blue', linewidth=1, alpha=0.7, label='Multiplicador')
-            
-            # Linha base
-            ax.axhline(y=BASE, color='red', linestyle='--', 
-                      linewidth=2, label=f'Base {BASE}x')
-            
-            # Média móvel (se tiver dados suficientes)
-            if len(df) >= 10:
-                media_movel = df['Multiplicador'].rolling(10, min_periods=1).mean()
-                ax.plot(df['Jogo'], media_movel, 
-                       color='green', linewidth=2, label='Média 10 jogos')
-            
-            ax.set_xlabel('Número da Jogada')
-            ax.set_ylabel('Multiplicador')
-            ax.legend(loc='upper left')
-            ax.grid(True, alpha=0.3)
-            
-            st.pyplot(fig)
-            plt.close()
-            
-            # ===== GRÁFICO 2: Distribuição =====
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.subheader("📊 Distribuição dos Tipos")
-                
-                # Contagem dos tipos
-                tipos_count = df['Tipo'].value_counts()
-                
-                # Cores para cada tipo
-                cores = {
-                    'Perda': '#ff6b6b',
-                    'Pequeno': '#ffd93d',
-                    'Médio': '#6bcb77',
-                    'Grande': '#4d96ff',
-                    'Especial': '#9b59b6'
-                }
-                
-                fig2, ax2 = plt.subplots(figsize=(6, 4))
-                cores_usadas = [cores.get(tipo, '#95a5a6') for tipo in tipos_count.index]
-                ax2.pie(tipos_count.values, labels=tipos_count.index, 
-                       autopct='%1.1f%%', colors=cores_usadas, startangle=90)
-                ax2.axis('equal')
-                st.pyplot(fig2)
-                plt.close()
-            
-            with col2:
-                st.subheader("📋 Estatísticas Rápidas")
-                
-                # Estatísticas em tabela
-                stats_data = {
-                    'Métrica': [
-                        'Total de Jogos',
-                        'Jogos Ganhos',
-                        'Jogos Perdidos',
-                        'Maior Sequência de Vitórias',
-                        'Menor Multiplicador',
-                        'Maior Multiplicador',
-                        'Desvio Padrão'
-                    ],
-                    'Valor': [
-                        len(df),
-                        df['Ganhou'].sum(),
-                        len(df) - df['Ganhou'].sum(),
-                        df['Ganhou'].rolling(10, min_periods=1).sum().max() if len(df) >= 10 else 0,
-                        df['Multiplicador'].min(),
-                        df['Multiplicador'].max(),
-                        f"{df['Multiplicador'].std():.2f}"
-                    ]
-                }
-                stats_df = pd.DataFrame(stats_data)
-                st.dataframe(stats_df, hide_index=True, use_container_width=True)
-            
-            # ===== SUGESTÃO =====
-            st.subheader("💡 Análise e Sugestão")
-            
-            # Determinar sugestão baseada nos dados
-            if tendencia == "🔼 Alta" and rtp_real > RTP * 0.98:
-                st.success("""
-                ✅ **Momento Favorável!**
-                - Tendência de alta identificada
-                - RTP acima da média esperada
-                - Considere aumentar gradualmente as apostas
-                """)
-            elif tendencia == "🔽 Baixa" or rtp_real < RTP * 0.92:
-                st.warning("""
-                ⚠️ **Momento Desfavorável**
-                - Tendência de baixa identificada
-                - RTP abaixo da média esperada
-                - Recomendado reduzir ou pausar apostas
-                """)
-            else:
-                st.info("""
-                📊 **Mercado Neutro**
-                - Sem tendência clara identificada
-                - Mantenha a estratégia atual
-                - Aguarde próximos sinais
-                """)
-            
-            # ===== DADOS COMPLETOS =====
-            with st.expander("📋 Ver Dados Completos"):
-                # Formatar para exibição
-                display_df = df.copy()
-                display_df['Multiplicador'] = display_df['Multiplicador'].apply(lambda x: f"{x:.2f}x")
-                display_df['Ganhou'] = display_df['Ganhou'].apply(lambda x: "✅" if x else "❌")
-                st.dataframe(display_df, use_container_width=True, height=300)
-                
-                # Download
-                csv = df.to_csv(index=False)
-                st.download_button(
-                    label="📥 Baixar CSV",
-                    data=csv,
-                    file_name=f"acide_25_{datetime.now().strftime('%Y%m%d_%H%M')}.csv",
-                    mime="text/csv",
-                    use_container_width=True
-                )
-    
-    except Exception as e:
-        st.error(f"❌ Erro durante a simulação: {str(e)}")
-        st.info("Tente diminuir o número de simulações ou reiniciar o aplicativo.")
-
-else:
-    # ===== TELA INICIAL =====
-    st.info("👈 Configure os parâmetros no menu lateral e clique em SIMULAR")
-    
-    st.subheader("🎯 Sobre o Analisador")
-    
-    col1, col2, col3 = st.columns(3)
+    # Layout principal
+    col1, col2 = st.columns([3, 2])
     
     with col1:
-        st.metric("🎰 Jogo", "Acide 2.5")
+        st.subheader("🎮 Tabuleiro Interativo")
+        st.markdown("**Clique nas células para marcar como reveladas**")
+        
+        # Criar grid 5x5
+        for i in range(5):
+            cols = st.columns(5)
+            for j in range(5):
+                cell_idx = i * 5 + j
+                is_revealed = cell_idx in st.session_state.revealed
+                
+                with cols[j]:
+                    if is_revealed:
+                        st.button(
+                            "✅",
+                            key=f"cell_{cell_idx}",
+                            help=f"Posição ({i},{j}) - Revelada",
+                            use_container_width=True,
+                            disabled=True
+                        )
+                    else:
+                        if st.button(
+                            f"⬜",
+                            key=f"cell_{cell_idx}",
+                            help=f"Posição ({i},{j}) - Clique para revelar",
+                            use_container_width=True
+                        ):
+                            st.session_state.revealed.append(cell_idx)
+                            st.rerun()
+        
+        st.markdown("---")
+        st.markdown("### 📝 Marcar Posição Manualmente")
+        
+        col_row, col_col, col_btn = st.columns([1, 1, 2])
+        with col_row:
+            row = st.number_input("Linha", 0, 4, 0, key="manual_row")
+        with col_col:
+            col = st.number_input("Coluna", 0, 4, 0, key="manual_col")
+        with col_btn:
+            st.write("")
+            if st.button("✓ Marcar como Revelada", use_container_width=True):
+                cell_idx = row * 5 + col
+                if cell_idx not in st.session_state.revealed:
+                    st.session_state.revealed.append(cell_idx)
+                    st.rerun()
+    
     with col2:
-        st.metric("📊 RTP", "96.32%")
-    with col3:
-        st.metric("⚡ Base", "1.47x")
-    
-    st.caption("""
-    ### Como funciona:
-    1. **Configure** o número de simulações e volatilidade
-    2. **Clique em SIMULAR** para gerar os resultados
-    3. **Analise** as métricas e gráficos
-    4. **Use** as sugestões para tomar decisões
-    
-    ⚠️ **Aviso:** Ferramenta educacional. Não garante resultados em jogos reais.
-    """)
+        st.subheader("🎯 Recomendações do Bot")
+        
+        # Calcular probabilidade atual
+        current_prob = calculate_probability(
+            st.session_state.revealed, 
+            25, 
+            st.session_state.mines_count
+        )
+        
+        # Sugerir posições
+        suggestions = suggest_positions(
+            st.session_state.revealed,
+            5,
+            st.session_state.mines_count
+        )
+        
+        if suggestions and len(st.session_state.revealed) < 25:
+            st.markdown("### 🌟 Melhores Jogadas:")
+            
+            for idx, (row, col) in enumerate(suggestions, 1):
+                color, safety = get_safety_color(current_prob)
+                
+                # Medalhas para as melhores posições
+                medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+                medal = medals.get(idx, f"#{idx}")
+                
+                st.markdown(f"""
+                <div style="
+                    background-color: {color};
+                    padding: 15px;
+                    border-radius: 10px;
+                    margin: 10px 0;
+                    color: white;
+                    box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+                ">
+                    <h3>{medal} Posição ({row}, {col})</h3>
+                    <p>🎲 Risco estimado: {current_prob:.1f}%</p>
+                    <p>⚠️ Nível: {safety}</p>
+                </div>
+                """, unsafe_allow_html=True)
+        else:
+            st.info("🎉 Todas as células foram reveladas!")
+        
+        st.markdown("---")
+        
+        # Estratégia
+        st.subheader("💡 Estratégia do Bot")
+        
+        reveladas = len(st.session_state.revealed)
+        
+        if reveladas == 0:
+            st.info("🎯 **Início de jogo**\n\nComece por qualquer célula! Todas têm o mesmo risco.\n\nSugiro começar pelos cantos - são boas referências.")
+        elif reveladas <= 3:
+            st.success("🟢 **Fase inicial**\n\nContinue revelando células nas bordas.\n\nRisco ainda é baixo, aproveite para acumular ganhos.")
+        elif reveladas <= 6:
+            st.warning("🟡 **Meio de jogo**\n\nComece a ser mais seletivo.\n\nConsidere fazer cash out se já tiver bons multiplicadores.")
+        elif reveladas <= 10:
+            st.error("🔴 **Fase avançada**\n\nRisco muito elevado!\n\nALTAMENTE RECOMENDADO fazer cash out agora!")
+        else:
+            st.error("💀 **Zona de perigo**\n\nPARE IMEDIATAMENTE!\n\nA probabilidade de acertar uma mina é muito alta!")
+        
+        st.markdown("---")
+        
+        # Dicas rápidas
+        st.subheader("🎓 Dicas do Especialista")
+        
+        tips = [
+            "✨ Prefira cantos e bordas - estatisticamente mais seguros",
+            "📊 Com 3 minas, pare após 5-7 acertos",
+            "🎯 Com 5+ minas, pare após 3-4 acertos",
+            "💰 Lucros pequenos e consistentes > Grandes perdas",
+            "🧠 Use a cabeça, não a emoção!",
+            "⏰ Defina um limite de ganhos antes de começar"
+        ]
+        
+        for tip in tips:
+            st.markdown(f"• {tip}")
 
-# ===== FOOTER =====
-st.divider()
-st.caption(f"🕐 Última atualização: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}")
+if __name__ == "__main__":
+    main()
