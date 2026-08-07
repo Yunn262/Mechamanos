@@ -1,325 +1,311 @@
+# bot_acide_fixed.py
 import streamlit as st
 import pandas as pd
 import numpy as np
-import plotly.graph_objects as go
-from datetime import datetime
 import random
-import sys
+from datetime import datetime
+import matplotlib.pyplot as plt
 
-# Configuração da página
+# ===== CONFIGURAÇÃO =====
 st.set_page_config(
-    page_title="Bot Analyzer - Acide 2.5",
+    page_title="Acide 2.5 Analyzer",
     page_icon="🎰",
     layout="wide"
 )
 
-# Título e descrição
-st.title("🎰 Bot Analyzer - Acide 2.5")
-st.markdown("""
-### Análise de Padrões e Probabilidades
-**RTP: 96.32% | Multiplicador Base: 1.47x**
-""")
-
-# Sidebar - Configurações
-st.sidebar.header("⚙️ Configurações")
-
-# Parâmetros do jogo
+# ===== DADOS =====
 RTP = 96.32
-BASE_MULTIPLIER = 1.47
+BASE = 1.47
 
-# Configurações de simulação
-num_simulations = st.sidebar.slider(
-    "Número de Simulações",
-    min_value=100,
-    max_value=10000,
-    value=1000,
-    step=100
-)
+# ===== TÍTULO =====
+st.title("🎰 Analisador Acide 2.5")
+st.caption(f"RTP: {RTP}% | Multiplicador Base: {BASE}x")
 
-# Parâmetros de análise
-volatility = st.sidebar.selectbox(
-    "Nível de Volatilidade",
-    ["Baixa", "Média", "Alta"],
-    index=1
-)
-
-# Configurações de volatilidade
-volatility_config = {
-    "Baixa": {"spread": 0.3, "max_multiplier": 5},
-    "Média": {"spread": 0.5, "max_multiplier": 15},
-    "Alta": {"spread": 0.7, "max_multiplier": 50}
-}
-
-# Função para simular resultados do jogo
-def simulate_game(rtp, base_mult, volatility_level, num_games):
-    results = []
+# ===== SIDEBAR =====
+with st.sidebar:
+    st.header("⚙️ Configurações")
     
-    # Distribuição de probabilidades baseada no RTP
-    rtp_factor = rtp / 100
+    num_jogos = st.number_input(
+        "Quantidade de simulações",
+        min_value=50,
+        max_value=5000,
+        value=500,
+        step=50
+    )
     
-    config = volatility_config[volatility_level]
+    volatilidade = st.select_slider(
+        "Nível de Volatilidade",
+        options=["Baixa", "Média", "Alta"],
+        value="Média"
+    )
     
-    for i in range(num_games):
-        try:
-            # Gerar resultado baseado em distribuição de probabilidade
-            rand = random.random()
-            
-            # Distribuição de resultados
-            if rand < 0.35:  # 35% de chance de perda
-                multiplier = 0
-            elif rand < 0.55:  # 20% de chance de win pequeno
-                multiplier = base_mult * random.uniform(0.8, 1.2)
-            elif rand < 0.75:  # 20% de chance de win médio
-                multiplier = base_mult * random.uniform(1.2, 2.5)
-            elif rand < 0.90:  # 15% de chance de win grande
-                multiplier = base_mult * random.uniform(2.5, 5)
-            else:  # 10% de chance de win especial
-                multiplier = random.uniform(5, config["max_multiplier"])
-            
-            # Ajustar para o RTP alvo
-            adjustment = rtp_factor * (1 + random.uniform(-0.1, 0.1))
-            multiplier *= adjustment
-            
-            # Adicionar variação de volatilidade
-            spread = config["spread"]
-            multiplier *= (1 + random.uniform(-spread, spread))
-            
-            # Garantir que não seja negativo
-            multiplier = max(0, multiplier)
-            
-            results.append({
-                'jogo': i + 1,
-                'multiplicador': round(multiplier, 2),
-                'ganhou': multiplier > 0,
-                'valor': round(multiplier * 10, 2),
-                'tipo': get_tipo_jogada(multiplier, base_mult)
-            })
-        except Exception as e:
-            st.error(f"Erro na simulação {i}: {str(e)}")
-            continue
+    st.divider()
     
-    return pd.DataFrame(results)
+    simular = st.button("🎰 SIMULAR", use_container_width=True, type="primary")
 
-# Função para classificar tipo de jogada
-def get_tipo_jogada(multiplier, base_mult):
-    if multiplier == 0:
-        return "Perda"
-    elif multiplier < base_mult * 1.2:
-        return "Pequeno"
-    elif multiplier < base_mult * 2.5:
-        return "Médio"
-    elif multiplier < base_mult * 5:
-        return "Grande"
-    else:
-        return "Especial"
-
-# Função para detectar padrões
-def detect_patterns(df, window=10):
-    patterns = {}
+# ===== FUNÇÕES =====
+def gerar_multiplicador(base, vol):
+    """Gera um multiplicador aleatório"""
+    r = random.random()
     
+    # Distribuição baseada no RTP
+    if r < 0.35:  # 35% perda
+        mult = 0
+    elif r < 0.55:  # 20% pequeno
+        mult = base * random.uniform(0.8, 1.2)
+    elif r < 0.75:  # 20% médio
+        mult = base * random.uniform(1.2, 2.5)
+    elif r < 0.90:  # 15% grande
+        mult = base * random.uniform(2.5, 5)
+    else:  # 10% especial
+        max_mult = {"Baixa": 5, "Média": 15, "Alta": 50}[vol]
+        mult = random.uniform(5, max_mult)
+    
+    # Ajuste RTP
+    mult *= (RTP / 100) * random.uniform(0.92, 1.08)
+    
+    # Ajuste volatilidade
+    spread = {"Baixa": 0.2, "Média": 0.4, "Alta": 0.6}[vol]
+    mult *= random.uniform(1 - spread, 1 + spread)
+    
+    return max(0, round(mult, 2))
+
+def simular_jogos(n, base, vol):
+    """Simula N jogos"""
+    dados = []
+    ganhos = 0
+    
+    for i in range(n):
+        mult = gerar_multiplicador(base, vol)
+        if mult > 0:
+            ganhos += 1
+        
+        # Classificação
+        if mult == 0:
+            tipo = "Perda"
+        elif mult < base * 1.2:
+            tipo = "Pequeno"
+        elif mult < base * 2.5:
+            tipo = "Médio"
+        elif mult < base * 5:
+            tipo = "Grande"
+        else:
+            tipo = "Especial"
+        
+        dados.append({
+            'Jogo': i + 1,
+            'Multiplicador': mult,
+            'Ganhou': mult > 0,
+            'Tipo': tipo
+        })
+    
+    return pd.DataFrame(dados)
+
+# ===== EXECUÇÃO PRINCIPAL =====
+if simular:
     try:
-        # Sequência de vitórias/derrotas
-        if len(df) >= window:
-            win_sequence = df['ganhou'].rolling(window=window).sum()
-            patterns['maior_sequencia_vitorias'] = int(win_sequence.max())
-            patterns['maior_sequencia_derrotas'] = int(window - win_sequence.min())
-        else:
-            patterns['maior_sequencia_vitorias'] = 0
-            patterns['maior_sequencia_derrotas'] = 0
-        
-        # Médias móveis
-        if len(df) >= 5:
-            df['media_movel_5'] = df['multiplicador'].rolling(window=5, min_periods=1).mean()
-        if len(df) >= 10:
-            df['media_movel_10'] = df['multiplicador'].rolling(window=10, min_periods=1).mean()
-        if len(df) >= 20:
-            df['media_movel_20'] = df['multiplicador'].rolling(window=20, min_periods=1).mean()
-        
-        # Tendência
-        if len(df) >= 20:
-            recent_avg = df['multiplicador'].tail(20).mean()
-            overall_avg = df['multiplicador'].mean()
-            patterns['tendencia'] = "Alta" if recent_avg > overall_avg * 1.1 else "Baixa" if recent_avg < overall_avg * 0.9 else "Neutra"
-        else:
-            patterns['tendencia'] = "Neutra"
-        
-        # Volatilidade atual
-        patterns['volatilidade_atual'] = df['multiplicador'].tail(min(20, len(df))).std() if len(df) > 0 else 0
-        
-    except Exception as e:
-        st.error(f"Erro na detecção de padrões: {str(e)}")
-        patterns = {
-            'maior_sequencia_vitorias': 0,
-            'maior_sequencia_derrotas': 0,
-            'tendencia': 'Neutra',
-            'volatilidade_atual': 0
-        }
-    
-    return patterns
-
-# Função principal
-def main():
-    # Botão para simular
-    if st.sidebar.button("🎰 Simular Agora", use_container_width=True):
-        try:
-            with st.spinner("Simulando resultados..."):
-                # Executar simulação
-                df = simulate_game(RTP, BASE_MULTIPLIER, volatility, num_simulations)
+        with st.spinner(f"🎰 Simulando {num_jogos} jogos..."):
+            # Simular
+            df = simular_jogos(num_jogos, BASE, volatilidade)
+            
+            # ===== MÉTRICAS =====
+            st.subheader("📊 Métricas Principais")
+            
+            col1, col2, col3, col4, col5 = st.columns(5)
+            
+            rtp_real = (df['Multiplicador'].mean() / BASE) * 100 if BASE > 0 else 0
+            taxa_win = (df['Ganhou'].sum() / len(df)) * 100
+            media = df['Multiplicador'].mean()
+            maximo = df['Multiplicador'].max()
+            
+            # Tendência simples
+            if len(df) >= 20:
+                media_recente = df['Multiplicador'].tail(20).mean()
+                if media_recente > media * 1.1:
+                    tendencia = "🔼 Alta"
+                    forca = ((media_recente / media) - 1) * 100
+                elif media_recente < media * 0.9:
+                    tendencia = "🔽 Baixa"
+                    forca = (1 - (media_recente / media)) * 100
+                else:
+                    tendencia = "➡️ Neutra"
+                    forca = 0
+            else:
+                tendencia = "➡️ Neutra"
+                forca = 0
+            
+            with col1:
+                st.metric("🎯 RTP", f"{rtp_real:.1f}%", 
+                         delta=f"{rtp_real - RTP:.1f}%")
+            
+            with col2:
+                st.metric("🏆 Vitórias", f"{taxa_win:.1f}%",
+                         delta=f"{taxa_win - 40:.1f}%")
+            
+            with col3:
+                st.metric("📊 Média", f"{media:.2f}x",
+                         delta=f"{media - BASE:.2f}x")
+            
+            with col4:
+                st.metric("⭐ Máximo", f"{maximo:.2f}x")
+            
+            with col5:
+                st.metric("📈 Tendência", tendencia,
+                         delta=f"{forca:.1f}%")
+            
+            # ===== GRÁFICO 1: Evolução (MATPLOTLIB) =====
+            st.subheader("📈 Evolução dos Multiplicadores")
+            
+            fig, ax = plt.subplots(figsize=(12, 4))
+            
+            # Plotar dados
+            ax.plot(df['Jogo'], df['Multiplicador'], 
+                   color='blue', linewidth=1, alpha=0.7, label='Multiplicador')
+            
+            # Linha base
+            ax.axhline(y=BASE, color='red', linestyle='--', 
+                      linewidth=2, label=f'Base {BASE}x')
+            
+            # Média móvel (se tiver dados suficientes)
+            if len(df) >= 10:
+                media_movel = df['Multiplicador'].rolling(10, min_periods=1).mean()
+                ax.plot(df['Jogo'], media_movel, 
+                       color='green', linewidth=2, label='Média 10 jogos')
+            
+            ax.set_xlabel('Número da Jogada')
+            ax.set_ylabel('Multiplicador')
+            ax.legend(loc='upper left')
+            ax.grid(True, alpha=0.3)
+            
+            st.pyplot(fig)
+            plt.close()
+            
+            # ===== GRÁFICO 2: Distribuição =====
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.subheader("📊 Distribuição dos Tipos")
                 
-                if df.empty:
-                    st.error("❌ Falha na simulação. Tente novamente.")
-                    return
+                # Contagem dos tipos
+                tipos_count = df['Tipo'].value_counts()
                 
-                # Análise de padrões
-                patterns = detect_patterns(df)
+                # Cores para cada tipo
+                cores = {
+                    'Perda': '#ff6b6b',
+                    'Pequeno': '#ffd93d',
+                    'Médio': '#6bcb77',
+                    'Grande': '#4d96ff',
+                    'Especial': '#9b59b6'
+                }
                 
-                # Métricas principais
-                col1, col2, col3, col4 = st.columns(4)
+                fig2, ax2 = plt.subplots(figsize=(6, 4))
+                cores_usadas = [cores.get(tipo, '#95a5a6') for tipo in tipos_count.index]
+                ax2.pie(tipos_count.values, labels=tipos_count.index, 
+                       autopct='%1.1f%%', colors=cores_usadas, startangle=90)
+                ax2.axis('equal')
+                st.pyplot(fig2)
+                plt.close()
+            
+            with col2:
+                st.subheader("📋 Estatísticas Rápidas")
                 
-                with col1:
-                    rtp_realizado = (df['multiplicador'].mean() / BASE_MULTIPLIER) * 100 if BASE_MULTIPLIER > 0 else 0
-                    st.metric(
-                        "🎯 RTP Realizado",
-                        f"{rtp_realizado:.2f}%",
-                        delta=f"{rtp_realizado - RTP:.2f}%"
-                    )
-                
-                with col2:
-                    total_win = df[df['ganhou']].shape[0]
-                    win_rate = (total_win / len(df)) * 100 if len(df) > 0 else 0
-                    st.metric(
-                        "🏆 Taxa de Vitórias",
-                        f"{win_rate:.1f}%",
-                        delta=f"{win_rate - 40:.1f}%"
-                    )
-                
-                with col3:
-                    st.metric(
-                        "📈 Multiplicador Médio",
-                        f"{df['multiplicador'].mean():.2f}x",
-                        delta=f"{df['multiplicador'].mean() - BASE_MULTIPLIER:.2f}x"
-                    )
-                
-                with col4:
-                    max_mult = df['multiplicador'].max()
-                    st.metric(
-                        "⭐ Maior Multiplicador",
-                        f"{max_mult:.2f}x",
-                        delta=f"{max_mult - BASE_MULTIPLIER:.2f}x"
-                    )
-                
-                # Gráficos
-                st.subheader("📊 Análise de Desempenho")
-                
-                # Gráfico de linha
-                fig1 = go.Figure()
-                fig1.add_trace(go.Scatter(
-                    x=df['jogo'],
-                    y=df['multiplicador'],
-                    mode='lines+markers',
-                    name='Multiplicador',
-                    line=dict(color='blue', width=1),
-                    marker=dict(size=4)
-                ))
-                
-                fig1.add_hline(y=BASE_MULTIPLIER, line_dash="dash", line_color="red", 
-                              annotation_text=f"Base: {BASE_MULTIPLIER}x")
-                
-                if len(df) > 10 and 'media_movel_10' in df.columns:
-                    fig1.add_trace(go.Scatter(
-                        x=df['jogo'],
-                        y=df['media_movel_10'],
-                        mode='lines',
-                        name='Média Móvel 10',
-                        line=dict(color='green', width=2)
-                    ))
-                
-                fig1.update_layout(
-                    title="Evolução dos Multiplicadores",
-                    xaxis_title="Número do Jogo",
-                    yaxis_title="Multiplicador",
-                    hovermode='x unified'
-                )
-                st.plotly_chart(fig1, use_container_width=True)
-                
-                # Distribuição
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    multiplicadores_positivos = df[df['multiplicador'] > 0]['multiplicador']
-                    if not multiplicadores_positivos.empty:
-                        fig2 = go.Figure()
-                        fig2.add_trace(go.Histogram(
-                            x=multiplicadores_positivos,
-                            nbinsx=30,
-                            name='Distribuição'
-                        ))
-                        fig2.add_vline(x=BASE_MULTIPLIER, line_dash="dash", line_color="red")
-                        fig2.update_layout(
-                            title="Distribuição dos Multiplicadores",
-                            xaxis_title="Multiplicador",
-                            yaxis_title="Frequência"
-                        )
-                        st.plotly_chart(fig2, use_container_width=True)
-                
-                with col2:
-                    tipo_counts = df['tipo'].value_counts()
-                    if not tipo_counts.empty:
-                        fig3 = go.Figure(data=[go.Pie(
-                            labels=tipo_counts.index,
-                            values=tipo_counts.values,
-                            hole=.3
-                        )])
-                        fig3.update_layout(title="Distribuição dos Tipos de Jogada")
-                        st.plotly_chart(fig3, use_container_width=True)
-                
-                # Padrões
-                st.subheader("🔍 Padrões Detectados")
-                col1, col2, col3 = st.columns(3)
-                
-                with col1:
-                    st.info(f"""
-                    **Sequências**
-                    - Maior sequência de vitórias: {patterns['maior_sequencia_vitorias']}
-                    - Maior sequência de derrotas: {patterns['maior_sequencia_derrotas']}
-                    """)
-                
-                with col2:
-                    st.warning(f"""
-                    **Tendência Atual**
-                    - Tendência: {patterns['tendencia']}
-                    - Volatilidade atual: {patterns['volatilidade_atual']:.3f}
-                    """)
-                
-                with col3:
-                    sugestao = "🟢 Jogar" if patterns['tendencia'] == "Alta" else "🟡 Aguardar" if patterns['tendencia'] == "Neutra" else "🔴 Não jogar"
-                    confianca = min(100, abs(patterns['volatilidade_atual'] / 0.5) * 100) if patterns['volatilidade_atual'] > 0 else 50
-                    st.success(f"""
-                    **Sugestão**
-                    - Status: {sugestao}
-                    - Confiança: {confianca:.1f}%
-                    """)
-                
-                # Dados
-                with st.expander("📋 Ver Dados Completos"):
-                    st.dataframe(
-                        df.style.background_gradient(subset=['multiplicador'], cmap='RdYlGn'),
-                        use_container_width=True
-                    )
+                # Estatísticas em tabela
+                stats_data = {
+                    'Métrica': [
+                        'Total de Jogos',
+                        'Jogos Ganhos',
+                        'Jogos Perdidos',
+                        'Maior Sequência de Vitórias',
+                        'Menor Multiplicador',
+                        'Maior Multiplicador',
+                        'Desvio Padrão'
+                    ],
+                    'Valor': [
+                        len(df),
+                        df['Ganhou'].sum(),
+                        len(df) - df['Ganhou'].sum(),
+                        df['Ganhou'].rolling(10, min_periods=1).sum().max() if len(df) >= 10 else 0,
+                        df['Multiplicador'].min(),
+                        df['Multiplicador'].max(),
+                        f"{df['Multiplicador'].std():.2f}"
+                    ]
+                }
+                stats_df = pd.DataFrame(stats_data)
+                st.dataframe(stats_df, hide_index=True, use_container_width=True)
+            
+            # ===== SUGESTÃO =====
+            st.subheader("💡 Análise e Sugestão")
+            
+            # Determinar sugestão baseada nos dados
+            if tendencia == "🔼 Alta" and rtp_real > RTP * 0.98:
+                st.success("""
+                ✅ **Momento Favorável!**
+                - Tendência de alta identificada
+                - RTP acima da média esperada
+                - Considere aumentar gradualmente as apostas
+                """)
+            elif tendencia == "🔽 Baixa" or rtp_real < RTP * 0.92:
+                st.warning("""
+                ⚠️ **Momento Desfavorável**
+                - Tendência de baixa identificada
+                - RTP abaixo da média esperada
+                - Recomendado reduzir ou pausar apostas
+                """)
+            else:
+                st.info("""
+                📊 **Mercado Neutro**
+                - Sem tendência clara identificada
+                - Mantenha a estratégia atual
+                - Aguarde próximos sinais
+                """)
+            
+            # ===== DADOS COMPLETOS =====
+            with st.expander("📋 Ver Dados Completos"):
+                # Formatar para exibição
+                display_df = df.copy()
+                display_df['Multiplicador'] = display_df['Multiplicador'].apply(lambda x: f"{x:.2f}x")
+                display_df['Ganhou'] = display_df['Ganhou'].apply(lambda x: "✅" if x else "❌")
+                st.dataframe(display_df, use_container_width=True, height=300)
                 
                 # Download
                 csv = df.to_csv(index=False)
                 st.download_button(
-                    label="📥 Baixar Dados CSV",
+                    label="📥 Baixar CSV",
                     data=csv,
-                    file_name=f"acide_25_analise_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                    mime="text/csv"
+                    file_name=f"acide_25_{datetime.now().strftime('%Y%m%d_%H%M')}.csv",
+                    mime="text/csv",
+                    use_container_width=True
                 )
-                
-        except Exception as e:
-            st.error(f"❌ Erro: {str(e)}")
-            st.info("Tente reiniciar o aplicativo ou diminuir o número de simulações.")
+    
+    except Exception as e:
+        st.error(f"❌ Erro durante a simulação: {str(e)}")
+        st.info("Tente diminuir o número de simulações ou reiniciar o aplicativo.")
 
-# Executar
-if __name__ == "__main__":
-    main()
+else:
+    # ===== TELA INICIAL =====
+    st.info("👈 Configure os parâmetros no menu lateral e clique em SIMULAR")
+    
+    st.subheader("🎯 Sobre o Analisador")
+    
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        st.metric("🎰 Jogo", "Acide 2.5")
+    with col2:
+        st.metric("📊 RTP", "96.32%")
+    with col3:
+        st.metric("⚡ Base", "1.47x")
+    
+    st.caption("""
+    ### Como funciona:
+    1. **Configure** o número de simulações e volatilidade
+    2. **Clique em SIMULAR** para gerar os resultados
+    3. **Analise** as métricas e gráficos
+    4. **Use** as sugestões para tomar decisões
+    
+    ⚠️ **Aviso:** Ferramenta educacional. Não garante resultados em jogos reais.
+    """)
+
+# ===== FOOTER =====
+st.divider()
+st.caption(f"🕐 Última atualização: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}")
